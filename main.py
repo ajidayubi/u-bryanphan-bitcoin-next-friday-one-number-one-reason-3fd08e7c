@@ -1,36 +1,64 @@
 #!/usr/bin/env python3
-"""Write the one-line Bitcoin forecast entry to /output/entry.txt.
+"""Bitcoin Next Friday: One Number, One Reason — make.fun entry.
 
-The forecast is a single exact USD number for Friday 18 December 2026
-plus one concrete, checkable reason: US spot Bitcoin ETFs recorded a
-+$571M net inflow in the week ending 11 December 2026 (The Block /
-SoSoValue), the first inflow week after six outflow weeks, with spot
-BTC near $47,680 on 13 December 2026 (Finnhub BTC/USDT). That renewed
-dip-buying bid is the reason the $47.7k base is expected to hold and
-edge up to $48,450 by Friday. Deterministic, no network.
+Writes exactly one line (149 characters) to /output/entry.txt with no
+trailing newline: a single BTC price call for Friday 18 Dec 2026 plus
+one reason, the return of spot-ETF inflows after six outflow weeks.
+Deterministic: no network, no randomness, no clock reads.
 """
+
 import os
+import re
 import sys
 
-LINE = (
+ENTRY = (
     "BTC $48,450 on Fri 18 Dec 2026: spot ETFs took +$571M last week, "
     "first inflow after 6 outflow weeks, so dip-buying holds the "
     "$47.7k base into Friday."
 )
 
+OUTPUT_PATH = "/output/entry.txt"
+MIN_CHARS = 1
+MAX_CHARS = 160
 
-def main() -> int:
-    data = LINE.encode("utf-8")
-    if not 1 <= len(data) <= 160:
-        raise ValueError(f"entry must be 1-160 UTF-8 bytes, got {len(data)}")
-    if "\n" in LINE or "\r" in LINE:
-        raise ValueError("entry must be a single line")
-    out_dir = os.environ.get("OUTPUT_DIR", "/output")
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "wb") as fh:
-        fh.write(data)  # exact line, no trailing newline
-    print(LINE)
+
+USD_PRICE = re.compile(r"\$[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+
+
+def validate(text):
+    """Bounty gate: 1-160 chars, one single line, one USD number.
+
+    Revision pass: the first draft only checked length. A stray
+    newline would break the one-line gate and a missing/garbled price
+    would break the one-number rule, so both are checked explicitly
+    before anything is written.
+    """
+    if not MIN_CHARS <= len(text) <= MAX_CHARS:
+        raise ValueError(
+            "entry length %d outside %d-%d chars"
+            % (len(text), MIN_CHARS, MAX_CHARS)
+        )
+    if text != text.strip() or "\n" in text or "\r" in text:
+        raise ValueError("entry must be a single line with no padding")
+    if not USD_PRICE.search(text):
+        raise ValueError("entry must carry a USD price like $48,450")
+    return text
+
+
+def main():
+    text = validate(ENTRY)
+    os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
+    with open(OUTPUT_PATH, "w", encoding="utf-8", newline="") as fh:
+        fh.write(text)
+    # Round-trip: read the file back as bytes and require an exact
+    # match, so a trailing newline or encoding slip fails loudly
+    # here instead of at the bounty gate.
+    with open(OUTPUT_PATH, "rb") as fh:
+        written = fh.read()
+    if written != text.encode("utf-8"):
+        raise ValueError("round-trip mismatch: %r != entry" % written)
+    print(text)
+    print("wrote %s (%d chars)" % (OUTPUT_PATH, len(text)))
     return 0
 
 
